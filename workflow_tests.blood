@@ -1,0 +1,32 @@
+namespace blood_terminal
+
+test "workflow case 1" {
+    let encoded = process_json("{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"git diff\",\"exit_code\":1},{\"command\":\"ls\",\"exit_code\":0}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.error == ""
+    assert result.failures == 1
+    assert result.matches.len() == 2
+    assert result.matches[0] == "git status"
+    assert result.matches[1] == "git diff"
+}
+
+test "workflow case 2" {
+    let encoded = process_json("{\"query\":\"x\",\"items\":[{\"command\":\"x\",\"exit_code\":256}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == false
+    assert result.error == "invalid history item"
+    assert result.failures == 0
+    assert result.matches.len() == 0
+
+}
+
+test "workflow case 3" {
+    let encoded = process_json("{\"query\":\"\",\"items\":[]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.error == ""
+    assert result.failures == 0
+    assert result.matches.len() == 0
+
+}

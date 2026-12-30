@@ -1,0 +1,59 @@
+[
+  {
+    "input": {
+      "query": "git",
+      "items": [
+        {
+          "command": "git status",
+          "exit_code": 0
+        },
+        {
+          "command": "git diff",
+          "exit_code": 1
+        },
+        {
+          "command": "ls",
+          "exit_code": 0
+        }
+      ]
+    },
+    "expected": {
+      "ok": true,
+      "error": "",
+      "failures": 1,
+      "matches": [
+        "git status",
+        "git diff"
+      ]
+    }
+  },
+  {
+    "input": {
+      "query": "x",
+      "items": [
+        {
+          "command": "x",
+          "exit_code": 256
+        }
+      ]
+    },
+    "expected": {
+      "ok": false,
+      "error": "invalid history item",
+      "failures": 0,
+      "matches": []
+    }
+  },
+  {
+    "input": {
+      "query": "",
+      "items": []
+    },
+    "expected": {
+      "ok": true,
+      "error": "",
+      "failures": 0,
+      "matches": []
+    }
+  }
+]
