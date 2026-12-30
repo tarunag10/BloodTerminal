@@ -1,0 +1,48 @@
+namespace blood_terminal
+
+@derive(std.Json)
+pub struct Item {
+    pub command: str
+    pub exit_code: u64
+}
+@derive(std.Json)
+pub struct Request {
+    pub query: str
+    pub items: Vec<Item>
+}
+@derive(std.Json)
+pub struct Response {
+    pub ok: bool
+    pub error: str
+    pub failures: u64
+    pub matches: Vec<str>
+}
+
+priv fn bad(message: str) -> Response { Response { ok: false, error: message.clone(), failures: 0, matches: [] } }
+
+pub fn plan(req: Request) -> Response {
+    if !bloodworks.fits(req.items.len(), 0, 4096) { return bad("item limit") }
+    let failures: u64 = 0
+    let matches: Vec<str> = []
+    for i in 0..req.items.len() {
+        let e = req.items[i]
+        if e.command.trim().is_empty() || e.exit_code > 255 { return bad("invalid history item") }
+        if e.exit_code != 0 { failures += 1 }
+        if e.command.contains(req.query) { matches.push(e.command.clone()) }
+    }
+    Response { ok: true, error: "", failures, matches: move matches }
+}
+
+pub fn process_json(text: str) -> str fails { std.json.Bad } {
+    let req = std.json.decode<Request>(text)?
+    std.json.encode(plan(req))
+}
+
+pub fn bench_workflow(mut b: std.perf.Bencher) -> u64 {
+    let count: u64 = 0
+    while b.step() {
+        let result = process_json("{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"git diff\",\"exit_code\":1},{\"command\":\"ls\",\"exit_code\":0}]}") ?? ""
+        count = count.wrapping_add(result.len().black_box())
+    }
+    count
+}

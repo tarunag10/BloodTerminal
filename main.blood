@@ -1,0 +1,14 @@
+namespace blood_terminal
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let text = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+        let output = process_json(text)?
+        std.sys.Stdio.write_out(output)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        std.Malformed { .. } => 2,
+        std.json.Bad { .. } => 2,
+    }
+}
