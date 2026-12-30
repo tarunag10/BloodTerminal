@@ -1,7 +1,17 @@
 namespace blood_terminal
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process } {
     try {
+        let args = std.os.args()
+        if args.len() > 0 {
+            if args.len() < 3 || args[0] != "run" { return 2 }
+            let timeout_ms = std.num.parse_u64(args[1])?
+            let words: Vec<str> = []
+            for i in 2..args.len() { words.push(args[i].clone()) }
+            let result = run_command(words, timeout_ms)
+            std.sys.Stdio.write_out(std.json.encode(result))?
+            return if result.ok { 0 } else { 2 }
+        }
         let text = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
         let output = process_json(text)?
         std.sys.Stdio.write_out(output)?
@@ -9,6 +19,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     } catch {
         std.sys.IoError { .. } => 1,
         std.Malformed { .. } => 2,
+        std.Overflow { .. } => 2,
         std.json.Bad { .. } => 2,
     }
 }

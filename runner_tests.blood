@@ -1,0 +1,12 @@
+namespace blood_terminal
+
+test "absolute explicit executable and timeout" {
+    assert valid_command(["/usr/bin/printf","%s","a; b"], 500)
+    assert !valid_command(["printf"], 500)
+    assert !valid_command(["/usr/bin/printf"],0)
+    assert !valid_command(["/usr/bin/printf"],60001)
+}
+test "bounded output preserves unicode boundary" {
+    let text = "café"
+    assert bounded(text) == text
+}
