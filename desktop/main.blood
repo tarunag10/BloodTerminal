@@ -14,11 +14,11 @@ struct CommandRequest {
     timeout_ms: u64
 }
 
-fn analyze(input: str) -> str {
+fn analyze(input: str) -> str needs { std.sys.Process } {
     if input.len() > 1048576 { return "Input exceeds 1 MiB" }
     let req = std.json.decode<CommandRequest>(input) catch { std.json.Bad { .. } => return "Invalid JSON" }
     if req.timeout_ms > 2000 { return "Desktop timeout limit is 2000 ms" }
-    let result = provide { std.sys.SystemProcess } { run_command(req.argv, req.timeout_ms) }
+    let result = run_command(req.argv, req.timeout_ms)
     if !result.ok { return result.error.clone() }
     "Status: ${result.status} | Output: ${result.stdout} | Error: ${result.stderr}"
 }
@@ -43,7 +43,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Process } {
     match msg {
         .Edit(value) => { s.input = value.clone(); s.result = "Ready" }
         .Analyze => s.result = analyze(s.input)
@@ -53,5 +53,5 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.run("BloodTerminal", 720.0, 340.0, State {}, draw, on) }
+    provide { ui.WindowHost, std.sys.SystemProcess } { ui.run("BloodTerminal", 720.0, 340.0, State {}, draw, on) }
 }
