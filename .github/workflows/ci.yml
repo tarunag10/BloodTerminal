@@ -26,4 +26,5 @@ jobs:
       - run: blood build blood_terminal.main -o app
       - run: python3 tests/integration.py
       - run: python3 tests/runner_integration.py
+      - run: python3 tests/runner_benchmark.py
       - run: blood bench
