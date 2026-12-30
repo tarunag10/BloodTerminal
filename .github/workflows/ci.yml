@@ -25,4 +25,5 @@ jobs:
       - run: blood test --engine native
       - run: blood build blood_terminal.main -o app
       - run: python3 tests/integration.py
+      - run: python3 tests/runner_integration.py
       - run: blood bench

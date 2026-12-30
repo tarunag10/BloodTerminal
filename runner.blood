@@ -1,0 +1,39 @@
+namespace blood_terminal
+
+@derive(std.Json)
+pub struct RunResult {
+    pub ok: bool
+    pub error: str
+    pub status: str
+    pub stdout: str
+    pub stderr: str
+    pub timed_out: bool
+    pub elapsed_ms: u64
+    pub truncated: bool
+}
+priv fn refused(message: str) -> RunResult {
+    RunResult { ok: false, error: message.clone(), status: "", stdout: "", stderr: "", timed_out: false, elapsed_ms: 0, truncated: false }
+}
+pub fn valid_command(words: Vec<str>, timeout_ms: u64) -> bool {
+    if words.is_empty() || words.len() > 128 || timeout_ms == 0 || timeout_ms > 60000 { return false }
+    if !words[0].starts_with("/") || words[0].len() > 4096 { return false }
+    for word in words {
+        if word.len() > 4096 || word.contains("\u{0}") { return false }
+    }
+    true
+}
+priv fn bounded(text: str) -> str {
+    if text.len() <= 1048576 { return text.clone() }
+    text[0..text.floor_char_boundary(1048576)].clone()
+}
+pub fn run_command(words: Vec<str>, timeout_ms: u64) -> RunResult needs { std.sys.Process } {
+    if !valid_command(words, timeout_ms) { return refused("invalid argv or timeout") }
+    let cmd = std.sys.command(words[0])
+    for i in 1..words.len() { std.sys.arg(mut cmd, words[i]) }
+    std.sys.timeout(mut cmd, timeout_ms * 1000000)
+    let result = try std.sys.Process.run_status(cmd)
+    match move result {
+        .Ok(out) => RunResult { ok: true, error: "", status: std.text.show(out.status), stdout: bounded(out.stdout), stderr: bounded(out.stderr), timed_out: out.timed_out, elapsed_ms: out.elapsed_ms, truncated: out.stdout.len() > 1048576 || out.stderr.len() > 1048576 },
+        .Err(_) => refused("process could not complete"),
+    }
+}
