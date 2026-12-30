@@ -1,0 +1,22 @@
+namespace terminal_desktop
+
+test "desktop runs explicitly selected local command" {
+    let s = State {}
+    let w = ui.Scene.open<Msg>(64, 720.0, 340.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let button = ui.key("root").child("actions").child("analyze")
+    w.input_with(mut s, .Activate { id: button }, draw, on)
+    assert s.result == "Status: code(0) | Output: hello | Error: "
+}
+
+test "desktop rejects malformed input" {
+    assert analyze("{") == "Invalid JSON"
+}
+
+test "desktop rejects unsafe implicit path" {
+    assert analyze("{\"argv\":[\"printf\"],\"timeout_ms\":1000}") == "invalid argv or timeout"
+}
+test "desktop rejects long blocking execution" {
+    assert analyze("{\"argv\":[\"/usr/bin/printf\"],\"timeout_ms\":3000}") == "Desktop timeout limit is 2000 ms"
+}
