@@ -1,0 +1,66 @@
+namespace terminal_desktop
+
+@derive(std.Json)
+pub struct Item {
+    pub command: str
+    pub exit_code: u64
+}
+
+@derive(std.Json)
+pub struct Request {
+    pub query: str
+    pub items: Vec<Item>
+}
+
+@derive(std.Json)
+pub struct Response {
+    pub ok: bool
+    pub error: str
+    pub failures: u64
+    pub matches: Vec<str>
+    pub total_commands: u64
+    pub success_count: u64
+    pub failure_rate_pct: u64
+    pub match_count: u64
+    pub unique_commands: u64
+    pub first_match: str
+}
+
+pub const MAX_ITEMS: u64 = 4096
+pub const MAX_INPUT_BYTES: u64 = 1048576
+pub const MAX_COMMAND_BYTES: u64 = 4096
+
+priv fn bad(message: str) -> Response {
+    Response { ok: false, error: message.clone(), failures: 0, matches: [], total_commands: 0, success_count: 0, failure_rate_pct: 0, match_count: 0, unique_commands: 0, first_match: "" }
+}
+
+pub fn plan(req: Request) -> Response {
+    let n = req.items.len()
+    if !bloodworks.fits(n, 0, MAX_ITEMS) { return bad("item limit") }
+    let failures: u64 = 0
+    let matches: Vec<str> = []
+    let first_match: str = ""
+    let seen = std.Set.new<str>()
+    for i in 0..n {
+        let e = req.items[i]
+        if e.command.trim().is_empty() || e.exit_code > 255 || e.command.len() > MAX_COMMAND_BYTES { return bad("invalid history item") }
+        if e.exit_code != 0 { failures += 1 }
+        let _ = seen.insert(e.command.clone())
+        if e.command.contains(req.query) {
+            matches.push(e.command.clone())
+            if first_match.is_empty() { first_match = e.command.clone() }
+        }
+    }
+    let success_count = n - failures
+    let failure_rate_pct: u64 = 0
+    if n > 0 { failure_rate_pct = (failures * 100 + n / 2) / n }
+    let match_count = matches.len()
+    let unique_commands = seen.len()
+    Response { ok: true, error: "", failures, matches: move matches, total_commands: n, success_count, failure_rate_pct, match_count, unique_commands, first_match }
+}
+
+pub fn process_json(text: str) -> str fails { std.json.Bad } {
+    if text.len() > MAX_INPUT_BYTES { return std.json.encode(bad("input too large")) }
+    let req = std.json.decode<Request>(text)?
+    std.json.encode(plan(req))
+}

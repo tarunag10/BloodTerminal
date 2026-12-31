@@ -1,26 +1,96 @@
 namespace terminal_desktop
 
+priv const SAMPLE: str = "{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"git diff\",\"exit_code\":1},{\"command\":\"ls\",\"exit_code\":0}]}"
+
 @derive(Eq)
-enum Msg { Edit(str), Analyze, Clear }
+enum Msg { Edit(str), Analyze, LoadSample, Clear }
+
+struct Summary {
+    status: str
+    total_line: str
+    success_line: str
+    failures_line: str
+    rate_line: str
+    matches_line: str
+    unique_line: str
+    first_line: str
+}
 
 struct State {
-    input: str = "{\"argv\":[\"/usr/bin/printf\",\"%s\",\"hello\"],\"timeout_ms\":1000}"
-    result: str = "Ready"
+    input: str = SAMPLE
+    status: str = "Ready"
+    total_line: str = "Total commands: -"
+    success_line: str = "Successful: -"
+    failures_line: str = "Failures: -"
+    rate_line: str = "Failure rate: -"
+    matches_line: str = "Matches: -"
+    unique_line: str = "Unique commands: -"
+    first_line: str = "First match: -"
 }
 
-@derive(std.Json)
-struct CommandRequest {
-    argv: Vec<str>
-    timeout_ms: u64
+fn empty_summary() -> Summary {
+    Summary { status: "Ready", total_line: "Total commands: -", success_line: "Successful: -", failures_line: "Failures: -", rate_line: "Failure rate: -", matches_line: "Matches: -", unique_line: "Unique commands: -", first_line: "First match: -" }
 }
 
-fn analyze(input: str) -> str needs { std.sys.Process } {
-    if input.len() > 1048576 { return "Input exceeds 1 MiB" }
-    let req = std.json.decode<CommandRequest>(input) catch { std.json.Bad { .. } => return "Invalid JSON" }
-    if req.timeout_ms > 2000 { return "Desktop timeout limit is 2000 ms" }
-    let result = run_command(req.argv, req.timeout_ms)
-    if !result.ok { return result.error.clone() }
-    "Status: ${result.status} | Output: ${result.stdout} | Error: ${result.stderr}"
+fn analyze_summary(input: str) -> Summary {
+    let out = empty_summary()
+    if input.len() > MAX_INPUT_BYTES {
+        out.status = "Input exceeds 1 MiB"
+        return out
+    }
+    let encoded = process_json(input) ?? ""
+    let r = std.json.decode<Response>(encoded) catch {
+        std.json.Bad { .. } => {
+            out.status = "Invalid JSON"
+            return out
+        }
+    }
+    if !r.ok {
+        out.status = r.error.clone()
+        return out
+    }
+    out.status = "Analysis complete: ${r.total_commands} commands"
+    out.total_line = "Total commands: ${r.total_commands}"
+    out.success_line = "Successful: ${r.success_count}"
+    out.failures_line = "Failures: ${r.failures}"
+    out.rate_line = "Failure rate: ${r.failure_rate_pct}%"
+    out.matches_line = "Matches: ${r.match_count}"
+    out.unique_line = "Unique commands: ${r.unique_commands}"
+    if r.first_match.is_empty() {
+        out.first_line = "First match: (none)"
+    } else {
+        out.first_line = "First match: ${r.first_match}"
+    }
+    out
+}
+
+priv fn analyze(input: str) -> str {
+    let r = analyze_summary(input)
+    if !r.status.starts_with("Analysis complete") { return r.status.clone() }
+    "${r.status} | ${r.total_line} | ${r.success_line} | ${r.failures_line} | ${r.rate_line} | ${r.matches_line} | ${r.unique_line} | ${r.first_line}"
+}
+
+fn reset_state(mut s: State) {
+    let base = empty_summary()
+    s.status = base.status
+    s.total_line = base.total_line
+    s.success_line = base.success_line
+    s.failures_line = base.failures_line
+    s.rate_line = base.rate_line
+    s.matches_line = base.matches_line
+    s.unique_line = base.unique_line
+    s.first_line = base.first_line
+}
+
+fn apply_summary(mut s: State, move r: Summary) {
+    s.status = r.status
+    s.total_line = r.total_line
+    s.success_line = r.success_line
+    s.failures_line = r.failures_line
+    s.rate_line = r.rate_line
+    s.matches_line = r.matches_line
+    s.unique_line = r.unique_line
+    s.first_line = r.first_line
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
@@ -30,28 +100,50 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let result_style = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(16.0), radius: 10.0 })
     v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
         v.text("title", "BloodTerminal", title)
-        v.label("Explicit local command runner (not sandboxed)")
-        v.field("input", "Absolute executable argv and timeout JSON", s.input, ui.FieldSpec { h: .Fixed(42.0) }) { move value => .Edit(move value) }
+        v.label("Search supplied command history and summarize failures. No commands are executed.")
+        v.field("input", "History JSON (query + command items)", s.input, ui.FieldSpec { h: .Fixed(42.0) }) { move value => .Edit(move value) }
         v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-            v.button("analyze", "Run command", .Analyze)
+            v.button("analyze", "Analyze", .Analyze)
+            v.button("sample", "Load sample", .LoadSample)
             v.button("clear", "Clear", .Clear)
         }
         v.col("result", ui.Box { style: result_style, gap: 8.0 }) { mut v =>
             v.label("Summary")
-            v.label(s.result)
+            v.label(s.total_line)
+            v.label(s.success_line)
+            v.label(s.failures_line)
+            v.label(s.rate_line)
+            v.label(s.matches_line)
+            v.label(s.unique_line)
+            v.label(s.first_line)
+            v.label(s.status)
         }
     }
 }
 
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Process } {
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .Edit(value) => { s.input = value.clone(); s.result = "Ready" }
-        .Analyze => s.result = analyze(s.input)
-        .Clear => { s.input = ""; s.result = "Ready" }
+        .Edit(value) => {
+            s.input = value.clone()
+            reset_state(mut s)
+        }
+        .Analyze => {
+            let r = analyze_summary(s.input)
+            apply_summary(mut s, r)
+        }
+        .LoadSample => {
+            s.input = SAMPLE.clone()
+            reset_state(mut s)
+            s.status = "Sample loaded"
+        }
+        .Clear => {
+            s.input = ""
+            reset_state(mut s)
+        }
     }
     move cmds
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.SystemProcess } { ui.run("BloodTerminal", 720.0, 340.0, State {}, draw, on) }
+    provide { ui.WindowHost } { ui.run("BloodTerminal", 720.0, 560.0, State {}, draw, on) }
 }

@@ -1,0 +1,55 @@
+namespace blood_terminal
+
+test "eval score bps handles empty and exact" {
+    assert score_bps(0, 0) == 0
+    assert score_bps(10, 9) == 9000
+    assert score_bps(10, 10) == 10000
+    assert score_bps(4, 0) == 0
+}
+
+test "eval score bps rounds to nearest basis point" {
+    assert score_bps(3, 2) == 6667
+    assert score_bps(100, 95) == 9500
+    assert score_bps(6, 1) == 1667
+    assert score_bps(16, 15) == 9375
+}
+
+test "eval threshold boundary" {
+    assert threshold_ok(9000) == true
+    assert threshold_ok(9001) == true
+    assert threshold_ok(8999) == false
+}
+
+test "eval responses_equal compares all fields" {
+    let matches: Vec<str> = []
+    matches.push("git status")
+    let a = Response { ok: true, error: "", failures: 1, matches: matches.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 1, unique_commands: 3, first_match: "git status" }
+    let b = Response { ok: true, error: "", failures: 1, matches: matches.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 1, unique_commands: 3, first_match: "git status" }
+    assert responses_equal(a, b) == true
+    let c = Response { ok: true, error: "", failures: 1, matches: matches.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 1, unique_commands: 3, first_match: "git diff" }
+    assert responses_equal(a, c) == false
+    let other: Vec<str> = []
+    other.push("git diff")
+    let d = Response { ok: true, error: "", failures: 1, matches: other, total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 1, unique_commands: 3, first_match: "git status" }
+    assert responses_equal(a, d) == false
+    let empty: Vec<str> = []
+    let e = Response { ok: false, error: "invalid history item", failures: 0, matches: empty, total_commands: 0, success_count: 0, failure_rate_pct: 0, match_count: 0, unique_commands: 0, first_match: "" }
+    assert responses_equal(a, e) == false
+}
+
+test "eval responses_equal detects numeric drift" {
+    let empty: Vec<str> = []
+    let a = Response { ok: true, error: "", failures: 1, matches: [], total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 0, unique_commands: 3, first_match: "" }
+    let b = Response { ok: true, error: "", failures: 1, matches: empty.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 34, match_count: 0, unique_commands: 3, first_match: "" }
+    assert responses_equal(a, b) == false
+    let c = Response { ok: true, error: "", failures: 1, matches: empty.clone(), total_commands: 4, success_count: 2, failure_rate_pct: 33, match_count: 0, unique_commands: 3, first_match: "" }
+    assert responses_equal(a, c) == false
+    let d = Response { ok: true, error: "", failures: 1, matches: empty.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 0, unique_commands: 4, first_match: "" }
+    assert responses_equal(a, d) == false
+    let f = Response { ok: true, error: "", failures: 1, matches: empty.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 1, unique_commands: 3, first_match: "" }
+    assert responses_equal(a, f) == false
+    let g = Response { ok: true, error: "", failures: 2, matches: empty.clone(), total_commands: 3, success_count: 1, failure_rate_pct: 33, match_count: 0, unique_commands: 3, first_match: "" }
+    assert responses_equal(a, g) == false
+    let h = Response { ok: true, error: "", failures: 1, matches: empty.clone(), total_commands: 3, success_count: 2, failure_rate_pct: 33, match_count: 0, unique_commands: 3, first_match: "" }
+    assert responses_equal(a, h) == true
+}

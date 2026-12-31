@@ -1,5 +1,15 @@
 namespace blood_terminal
 
+fn rate_of(items: Vec<Item>) -> u64 {
+    plan(Request { query: "zz-none", items: items.clone() }).failure_rate_pct
+}
+
+fn one(code: u64) -> Vec<Item> {
+    let items: Vec<Item> = []
+    items.push(Item { command: "git status", exit_code: code })
+    items
+}
+
 test "workflow case 1" {
     let encoded = process_json("{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"git diff\",\"exit_code\":1},{\"command\":\"ls\",\"exit_code\":0}]}")?
     let result = std.json.decode<Response>(encoded)?
@@ -9,6 +19,12 @@ test "workflow case 1" {
     assert result.matches.len() == 2
     assert result.matches[0] == "git status"
     assert result.matches[1] == "git diff"
+    assert result.total_commands == 3
+    assert result.success_count == 2
+    assert result.failure_rate_pct == 33
+    assert result.match_count == 2
+    assert result.unique_commands == 3
+    assert result.first_match == "git status"
 }
 
 test "workflow case 2" {
@@ -18,7 +34,12 @@ test "workflow case 2" {
     assert result.error == "invalid history item"
     assert result.failures == 0
     assert result.matches.len() == 0
-
+    assert result.total_commands == 0
+    assert result.success_count == 0
+    assert result.failure_rate_pct == 0
+    assert result.match_count == 0
+    assert result.unique_commands == 0
+    assert result.first_match == ""
 }
 
 test "workflow case 3" {
@@ -28,5 +49,206 @@ test "workflow case 3" {
     assert result.error == ""
     assert result.failures == 0
     assert result.matches.len() == 0
+    assert result.total_commands == 0
+    assert result.success_count == 0
+    assert result.failure_rate_pct == 0
+    assert result.match_count == 0
+    assert result.unique_commands == 0
+    assert result.first_match == ""
+}
 
+test "no matches returns empty list and empty first match" {
+    let encoded = process_json("{\"query\":\"zzz\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"ls\",\"exit_code\":1}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.matches.len() == 0
+    assert result.match_count == 0
+    assert result.first_match == ""
+    assert result.total_commands == 2
+    assert result.failures == 1
+    assert result.success_count == 1
+    assert result.unique_commands == 2
+}
+
+test "query matching is case sensitive" {
+    let encoded = process_json("{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"GIT add\",\"exit_code\":0},{\"command\":\"Git log\",\"exit_code\":0}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.matches.len() == 1
+    assert result.matches[0] == "git status"
+    assert result.match_count == 1
+    assert result.first_match == "git status"
+    assert result.total_commands == 3
+    assert result.unique_commands == 3
+}
+
+test "multiple matches preserve input order" {
+    let encoded = process_json("{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"ls\",\"exit_code\":0},{\"command\":\"git diff\",\"exit_code\":1},{\"command\":\"git log\",\"exit_code\":0}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.matches.len() == 3
+    assert result.matches[0] == "git status"
+    assert result.matches[1] == "git diff"
+    assert result.matches[2] == "git log"
+    assert result.match_count == 3
+    assert result.first_match == "git status"
+    assert result.failure_rate_pct == 25
+}
+
+test "all failures" {
+    let encoded = process_json("{\"query\":\"q\",\"items\":[{\"command\":\"git a\",\"exit_code\":1},{\"command\":\"git b\",\"exit_code\":2}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.failures == 2
+    assert result.success_count == 0
+    assert result.failure_rate_pct == 100
+    assert result.match_count == 0
+    assert result.first_match == ""
+}
+
+test "zero failures" {
+    let encoded = process_json("{\"query\":\"git\",\"items\":[{\"command\":\"git a\",\"exit_code\":0},{\"command\":\"git b\",\"exit_code\":0}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.failures == 0
+    assert result.success_count == 2
+    assert result.failure_rate_pct == 0
+    assert result.match_count == 2
+    assert result.first_match == "git a"
+}
+
+test "exit code 256 rejected and 255 accepted" {
+    let bad = std.json.decode<Response>(process_json("{\"query\":\"x\",\"items\":[{\"command\":\"x\",\"exit_code\":256}]}")?)?
+    assert bad.ok == false
+    assert bad.error == "invalid history item"
+    let good = std.json.decode<Response>(process_json("{\"query\":\"x\",\"items\":[{\"command\":\"x\",\"exit_code\":255}]}")?)?
+    assert good.ok == true
+    assert good.failures == 1
+    assert good.success_count == 0
+    assert good.failure_rate_pct == 100
+}
+
+test "blank command rejected" {
+    let encoded = process_json("{\"query\":\"\",\"items\":[{\"command\":\"   \",\"exit_code\":0}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == false
+    assert result.error == "invalid history item"
+    assert result.total_commands == 0
+    assert result.failures == 0
+    assert result.unique_commands == 0
+    assert result.first_match == ""
+}
+
+test "empty query matches every command" {
+    let encoded = process_json("{\"query\":\"\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"ls\",\"exit_code\":1}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.matches.len() == 2
+    assert result.match_count == 2
+    assert result.first_match == "git status"
+    assert result.total_commands == 2
+    assert result.success_count == 1
+    assert result.failure_rate_pct == 50
+    assert result.unique_commands == 2
+}
+
+test "unique commands counts distinct strings" {
+    let encoded = process_json("{\"query\":\"l\",\"items\":[{\"command\":\"ls\",\"exit_code\":0},{\"command\":\"ls\",\"exit_code\":1},{\"command\":\"pwd\",\"exit_code\":0}]}")?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == true
+    assert result.total_commands == 3
+    assert result.unique_commands == 2
+    assert result.matches.len() == 2
+    assert result.match_count == 2
+    assert result.first_match == "ls"
+    assert result.failures == 1
+    assert result.success_count == 2
+    assert result.failure_rate_pct == 33
+}
+
+test "command length 4096 accepted" {
+    let cmd: str = ""
+    for i in 0..4096 { cmd.push("a") }
+    let items: Vec<Item> = []
+    items.push(Item { command: cmd.clone(), exit_code: 0 })
+    let result = plan(Request { query: "a", items })
+    assert result.ok == true
+    assert result.total_commands == 1
+    assert result.match_count == 1
+    assert result.first_match.len() == 4096
+}
+
+test "command length 4097 rejected" {
+    let cmd: str = ""
+    for i in 0..4097 { cmd.push("a") }
+    let items: Vec<Item> = []
+    items.push(Item { command: cmd.clone(), exit_code: 0 })
+    let result = plan(Request { query: "a", items })
+    assert result.ok == false
+    assert result.error == "invalid history item"
+    assert result.total_commands == 0
+}
+
+test "item count 4096 accepted and 4097 rejected" {
+    let items: Vec<Item> = []
+    for i in 0..4096 { items.push(Item { command: "ls", exit_code: 0 }) }
+    let ok = plan(Request { query: "l", items })
+    assert ok.ok == true
+    assert ok.total_commands == 4096
+    assert ok.unique_commands == 1
+    assert ok.match_count == 4096
+    let more: Vec<Item> = []
+    for i in 0..4097 { more.push(Item { command: "ls", exit_code: 0 }) }
+    let capped = plan(Request { query: "l", items: more })
+    assert capped.ok == false
+    assert capped.error == "item limit"
+    assert capped.total_commands == 0
+}
+
+test "determinism repeated runs encode identically" {
+    let text = "{\"query\":\"git\",\"items\":[{\"command\":\"git status\",\"exit_code\":0},{\"command\":\"git diff\",\"exit_code\":1},{\"command\":\"ls\",\"exit_code\":0}]}"
+    let a = process_json(text)?
+    let b = process_json(text)?
+    assert a == b
+    let result = std.json.decode<Response>(a)?
+    assert result.match_count == 2
+    assert result.failure_rate_pct == 33
+}
+
+test "failure rate percentage rounds half up" {
+    assert rate_of(one(0)) == 0
+    assert rate_of(one(1)) == 100
+    let three: Vec<Item> = []
+    three.push(Item { command: "a", exit_code: 1 })
+    three.push(Item { command: "b", exit_code: 0 })
+    three.push(Item { command: "c", exit_code: 0 })
+    assert rate_of(three) == 33
+    let two_of_three: Vec<Item> = []
+    two_of_three.push(Item { command: "a", exit_code: 1 })
+    two_of_three.push(Item { command: "b", exit_code: 2 })
+    two_of_three.push(Item { command: "c", exit_code: 0 })
+    assert rate_of(two_of_three) == 67
+    let eight: Vec<Item> = []
+    eight.push(Item { command: "a", exit_code: 1 })
+    for i in 1..8 { eight.push(Item { command: "ok", exit_code: 0 }) }
+    assert rate_of(eight) == 13
+    let two: Vec<Item> = []
+    two.push(Item { command: "a", exit_code: 1 })
+    two.push(Item { command: "b", exit_code: 0 })
+    assert rate_of(two) == 50
+    let four: Vec<Item> = []
+    four.push(Item { command: "a", exit_code: 1 })
+    four.push(Item { command: "b", exit_code: 1 })
+    four.push(Item { command: "c", exit_code: 1 })
+    four.push(Item { command: "d", exit_code: 0 })
+    assert rate_of(four) == 75
+}
+
+test "input over 1 MiB returns input too large" {
+    let big: str = ""
+    for i in 0..45000 { big.push("{\"query\":\"q\",\"items\":[]}") }
+    let encoded = process_json(big)?
+    let result = std.json.decode<Response>(encoded)?
+    assert result.ok == false
+    assert result.error == "input too large"
+    assert result.total_commands == 0
+    assert result.first_match == ""
 }

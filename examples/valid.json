@@ -1,0 +1,1 @@
+{"query":"git","items":[{"command":"git status","exit_code":0},{"command":"git diff","exit_code":1},{"command":"ls","exit_code":0}]}

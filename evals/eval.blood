@@ -1,0 +1,117 @@
+namespace blood_terminal
+
+@derive(std.Json)
+pub struct EvalCase {
+    pub id: str
+    pub input: str
+    pub expected: Response
+}
+
+@derive(std.Json)
+pub struct EvalReport {
+    pub total: u64
+    pub passed: u64
+    pub failed: u64
+    pub pass_rate_bps: u64
+    pub failed_ids: Vec<str>
+}
+
+pub const EVAL_THRESHOLD_BPS: u64 = 9000
+
+pub fn score_bps(total: u64, passed: u64) -> u64 {
+    if total == 0 { return 0 }
+    let scaled = passed * 10000
+    let q = scaled / total
+    let rem = scaled % total
+    if rem * 2 >= total { q + 1 } else { q }
+}
+
+pub fn threshold_ok(bps: u64) -> bool {
+    bps >= EVAL_THRESHOLD_BPS
+}
+
+pub fn responses_equal(a: Response, b: Response) -> bool {
+    if a.ok != b.ok { return false }
+    if a.error != b.error { return false }
+    if a.failures != b.failures { return false }
+    if a.total_commands != b.total_commands { return false }
+    if a.success_count != b.success_count { return false }
+    if a.failure_rate_pct != b.failure_rate_pct { return false }
+    if a.match_count != b.match_count { return false }
+    if a.unique_commands != b.unique_commands { return false }
+    if a.first_match != b.first_match { return false }
+    if a.matches.len() != b.matches.len() { return false }
+    for i in 0..a.matches.len() {
+        if a.matches[i] != b.matches[i] { return false }
+    }
+    true
+}
+
+priv fn decode_failed() -> Response {
+    Response { ok: false, error: "__decode_failed__", failures: 0, matches: [], total_commands: 0, success_count: 0, failure_rate_pct: 0, match_count: 0, unique_commands: 0, first_match: "" }
+}
+
+priv fn decode_response(text: str) -> Response {
+    let r = std.json.decode<Response>(text) catch {
+        std.json.Bad { .. } => {
+            return decode_failed()
+        }
+    }
+    r
+}
+
+pub fn eval_main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let path = "evals/cases.json"
+    let args = std.os.args()
+    if args.len() > 0 { path = args[0].clone() }
+    let raw = std.sys.Fs.read_regular_bounded(path, 8388608) catch {
+        std.sys.IoError { .. } => {
+            return 1
+        }
+    }
+    let text = raw.to_str() catch {
+        std.Malformed { .. } => {
+            return 1
+        }
+    }
+    let cases = std.json.decode<Vec<EvalCase>>(text) catch {
+        std.json.Bad { .. } => {
+            return 1
+        }
+    }
+    let total: u64 = 0
+    let passed: u64 = 0
+    let failed: u64 = 0
+    let failed_ids: Vec<str> = []
+    for i in 0..cases.len() {
+        let c = cases[i]
+        total += 1
+        let encoded = process_json(c.input) ?? ""
+        let matched = false
+        if !encoded.is_empty() {
+            let got = decode_response(encoded)
+            if responses_equal(got, c.expected) { matched = true }
+        }
+        if matched {
+            passed += 1
+        } else {
+            failed += 1
+            failed_ids.push(c.id.clone())
+        }
+    }
+    let bps = score_bps(total, passed)
+    let report = EvalReport { total, passed, failed, pass_rate_bps: bps, failed_ids }
+    let out = std.json.encode(report)
+    std.sys.Stdio.write_out(out) catch {
+        std.sys.IoError { .. } => {
+            return 1
+        }
+    }
+    if threshold_ok(bps) { 0 } else { 1 }
+}
+
+namespace blood_terminal.eval_app
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    blood_terminal.eval_main()
+}
