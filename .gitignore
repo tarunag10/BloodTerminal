@@ -2,3 +2,5 @@ app
 eval_app
 desktop/desktop-app
 .blood/
+__pycache__/
+*.pyc
